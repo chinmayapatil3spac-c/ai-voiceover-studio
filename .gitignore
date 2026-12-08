@@ -1,0 +1,17 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Generated output and logs
+*.mp3
+*.log
+npm-debug.log*
+
+# OS/editor files
+.DS_Store
+.idea/
+.vscode/
