@@ -8,7 +8,15 @@ const errorMessage = document.querySelector("#error-message");
 const resultCard = document.querySelector("#result-card");
 const audioPlayer = document.querySelector("#audio-player");
 const downloadLink = document.querySelector("#download-link");
+const storyForm = document.querySelector("#story-form");
+const storyTopic = document.querySelector("#story-topic");
+const storyGenerateButton = document.querySelector("#story-generate-button");
+const storyErrorMessage = document.querySelector("#story-error-message");
+const storyResult = document.querySelector("#story-result");
+const storyOutput = document.querySelector("#story-output");
+const useStoryButton = document.querySelector("#use-story-button");
 let audioObjectUrl;
+let generatedStory = "";
 
 function updateGenerateButton() {
   generateButton.disabled =
@@ -23,6 +31,21 @@ function showError(message) {
 function clearError() {
   errorMessage.textContent = "";
   errorMessage.hidden = true;
+}
+
+function showStoryError(message) {
+  storyErrorMessage.textContent = message;
+  storyErrorMessage.hidden = false;
+}
+
+function clearStoryError() {
+  storyErrorMessage.textContent = "";
+  storyErrorMessage.hidden = true;
+}
+
+function updateStoryButton() {
+  storyGenerateButton.disabled =
+    !storyTopic.value.trim() || storyGenerateButton.classList.contains("is-loading");
 }
 
 async function getResponseError(response, fallback) {
@@ -92,6 +115,7 @@ scriptInput.addEventListener("input", () => {
   charCount.textContent = `${scriptInput.value.length.toLocaleString()} / 5,000`;
   updateGenerateButton();
 });
+storyTopic.addEventListener("input", updateStoryButton);
 voiceSelect.addEventListener("change", updateGenerateButton);
 
 for (const [inputId, outputId] of [
@@ -103,6 +127,54 @@ for (const [inputId, outputId] of [
   updateRangeOutput(inputId, outputId);
   input.addEventListener("input", () => updateRangeOutput(inputId, outputId));
 }
+
+storyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearStoryError();
+  storyResult.hidden = true;
+  generatedStory = "";
+  storyGenerateButton.classList.add("is-loading");
+  storyGenerateButton.disabled = true;
+
+  try {
+    const response = await fetch("/api/story", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        topic: storyTopic.value.trim(),
+        genre: document.querySelector("#story-genre").value,
+        language: document.querySelector("#story-language").value,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(await getResponseError(response, "Story generation failed. Please try again."));
+    }
+
+    const data = await response.json();
+    if (typeof data.story !== "string" || !data.story.trim()) {
+      throw new Error("The server returned an empty story. Please try again.");
+    }
+
+    generatedStory = data.story.trim();
+    storyOutput.textContent = generatedStory;
+    storyResult.hidden = false;
+    storyResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    showStoryError(getErrorMessage(error, "Story generation failed. Please try again."));
+  } finally {
+    storyGenerateButton.classList.remove("is-loading");
+    updateStoryButton();
+  }
+});
+
+useStoryButton.addEventListener("click", () => {
+  if (!generatedStory) return;
+  scriptInput.value = generatedStory;
+  scriptInput.dispatchEvent(new Event("input", { bubbles: true }));
+  scriptInput.focus();
+  scriptInput.scrollIntoView({ behavior: "smooth", block: "center" });
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

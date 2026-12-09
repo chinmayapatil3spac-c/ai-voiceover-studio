@@ -42,6 +42,64 @@
           <p>Turn your script into expressive, studio-quality audio in seconds.</p>
         </section>
 
+        <section class="story-generator workspace-card" aria-labelledby="story-heading">
+          <div class="card-heading">
+            <div>
+              <div class="step-label">CREATE <span>— AI STORY GENERATOR</span></div>
+              <h2 id="story-heading">Start with a story.</h2>
+            </div>
+            <span class="settings-icon" aria-hidden="true">✦</span>
+          </div>
+          <form id="story-form">
+            <div class="story-fields">
+              <div class="story-topic-field">
+                <label for="story-topic">What should your story be about?</label>
+                <input id="story-topic" name="topic" type="text" maxlength="200" placeholder="A lost astronaut discovers a garden on Mars…" required />
+              </div>
+              <div class="story-select-field">
+                <label for="story-genre">Genre</label>
+                <div class="select-wrap">
+                  <select id="story-genre" name="genre" required>
+                    <option value="adventure">Adventure</option>
+                    <option value="fantasy">Fantasy</option>
+                    <option value="mystery">Mystery</option>
+                    <option value="science fiction">Science fiction</option>
+                    <option value="romance">Romance</option>
+                    <option value="horror">Horror</option>
+                    <option value="inspirational">Inspirational</option>
+                    <option value="comedy">Comedy</option>
+                  </select>
+                  <span class="select-chevron" aria-hidden="true">⌄</span>
+                </div>
+              </div>
+              <div class="story-select-field">
+                <label for="story-language">Language</label>
+                <div class="select-wrap">
+                  <select id="story-language" name="language" required>
+                    <option value="English">English</option>
+                    <option value="Hindi">Hindi</option>
+                    <option value="Marathi">Marathi</option>
+                  </select>
+                  <span class="select-chevron" aria-hidden="true">⌄</span>
+                </div>
+              </div>
+            </div>
+            <button id="story-generate-button" class="generate-button story-generate-button" type="submit" disabled>
+              <span class="button-label"><span class="sparkle" aria-hidden="true">✦</span> Generate story</span>
+              <span class="button-loading"><span class="spinner" aria-hidden="true"></span> Writing your story…</span>
+              <span class="button-arrow" aria-hidden="true">→</span>
+            </button>
+          </form>
+          <div id="story-error-message" class="error-message" role="alert" hidden></div>
+          <section id="story-result" class="story-result" aria-labelledby="story-result-heading" hidden>
+            <div class="story-result-heading">
+              <h3 id="story-result-heading">Your story</h3>
+              <button id="use-story-button" class="download-link use-story-button" type="button">Use this story <span aria-hidden="true">↓</span></button>
+            </div>
+            <p id="story-output" class="story-output"></p>
+          </section>
+        </section>
+
         <form id="studio-form" class="studio-layout">
           <section class="workspace-card script-card" aria-labelledby="script-heading">
             <div class="card-heading">

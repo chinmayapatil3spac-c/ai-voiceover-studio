@@ -6,18 +6,53 @@ const { after, before, test } = require("node:test");
 process.env.BASIC_AUTH_USERNAME = randomBytes(12).toString("hex");
 process.env.BASIC_AUTH_PASSWORD = randomBytes(24).toString("base64url");
 process.env.ELEVENLABS_API_KEY = randomBytes(24).toString("hex");
+process.env.OPENAI_API_KEY = randomBytes(24).toString("hex");
 process.env.ELEVENLABS_TIMEOUT_MS = "30";
 process.env.RATE_LIMIT_WINDOW_MS = "60000";
 process.env.GENERATE_RATE_LIMIT_MAX = "4";
 process.env.VOICES_RATE_LIMIT_MAX = "3";
+process.env.STORY_RATE_LIMIT_MAX = "10";
 process.env.TRUST_PROXY_HOPS = "0";
 
 const originalFetch = global.fetch;
 let voicesRequestCount = 0;
 let generationRequest;
 let generationTimesOut = false;
+let openAiMode = "success";
+let openAiRequest;
 global.fetch = async (url, options) => {
-  if (String(url).endsWith("/voices")) {
+  const requestUrl = String(url);
+  if (requestUrl === "https://api.openai.com/v1/chat/completions") {
+    openAiRequest = { url: requestUrl, options };
+    if (openAiMode === "timeout") {
+      return new Promise((_resolve, reject) => {
+        const signal = options.signal;
+        const rejectTimeout = () => reject(signal.reason);
+        if (signal.aborted) rejectTimeout();
+        else signal.addEventListener("abort", rejectTimeout, { once: true });
+      });
+    }
+    if (openAiMode === "api-error") {
+      return new Response(
+        JSON.stringify({ error: { message: "private upstream detail" } }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (openAiMode === "oversized") {
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "x".repeat(5001) } }] }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: "Mira opened the door. “The stars are singing,” she whispered." } }],
+      }),
+      { headers: { "Content-Type": "application/json" } },
+    );
+  }
+
+  if (requestUrl.endsWith("/voices")) {
     voicesRequestCount += 1;
     if (voicesRequestCount === 1) {
       return new Promise((_resolve, reject) => {
@@ -183,4 +218,122 @@ test("returns JSON for unknown API routes", async () => {
   const response = await request("/api/unknown");
   assert.equal(response.status, 404);
   assert.deepEqual(JSON.parse(response.body), { error: "API endpoint not found." });
+});
+
+test("generates a story through OpenAI Chat Completions", async () => {
+  openAiMode = "success";
+  const response = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({
+      topic: "A lighthouse that appears only at midnight",
+      genre: "mystery",
+      language: "English",
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(
+    JSON.parse(response.body).story,
+    "Mira opened the door. “The stars are singing,” she whispered.",
+  );
+  assert.equal(openAiRequest.url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(
+    openAiRequest.options.headers.Authorization,
+    `Bearer ${process.env.OPENAI_API_KEY}`,
+  );
+  const requestBody = JSON.parse(openAiRequest.options.body);
+  assert.equal(requestBody.model, "gpt-4.1-mini");
+  assert.equal(requestBody.max_completion_tokens, 1200);
+  assert.match(requestBody.messages[1].content, /mystery story/i);
+  assert.match(requestBody.messages[1].content, /English/);
+  assert.match(requestBody.messages[1].content, /lighthouse that appears only at midnight/);
+});
+
+test("returns a clear configuration error when the OpenAI key is missing", async () => {
+  const configuredKey = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+
+  try {
+    const response = await request("/api/story", {
+      method: "POST",
+      body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "Hindi" }),
+    });
+    assert.equal(response.status, 503);
+    assert.match(JSON.parse(response.body).error, /OPENAI_API_KEY/);
+  } finally {
+    process.env.OPENAI_API_KEY = configuredKey;
+  }
+});
+
+test("validates story topic, genre, and language", async () => {
+  const invalidTopic = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: " ", genre: "fantasy", language: "English" }),
+  });
+  assert.equal(invalidTopic.status, 400);
+  assert.match(JSON.parse(invalidTopic.body).error, /topic/i);
+
+  const invalidLanguage = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "French" }),
+  });
+  assert.equal(invalidLanguage.status, 400);
+  assert.match(JSON.parse(invalidLanguage.body).error, /English, Hindi, or Marathi/);
+
+  const invalidGenre = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "western", language: "English" }),
+  });
+  assert.equal(invalidGenre.status, 400);
+  assert.match(JSON.parse(invalidGenre.body).error, /supported story genre/i);
+
+  const oversizedTopic = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "x".repeat(201), genre: "fantasy", language: "English" }),
+  });
+  assert.equal(oversizedTopic.status, 400);
+  assert.match(JSON.parse(oversizedTopic.body).error, /200 characters or fewer/);
+});
+
+test("hides OpenAI errors and reports upstream timeouts", async () => {
+  openAiMode = "api-error";
+  const upstreamError = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "Marathi" }),
+  });
+  assert.equal(upstreamError.status, 502);
+  assert.doesNotMatch(upstreamError.body.toString(), /private upstream detail/);
+  assert.match(JSON.parse(upstreamError.body).error, /temporarily unavailable/i);
+
+  openAiMode = "timeout";
+  const timeout = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "Marathi" }),
+  });
+  assert.equal(timeout.status, 504);
+  assert.match(JSON.parse(timeout.body).error, /story generation took too long/i);
+
+  openAiMode = "oversized";
+  const oversizedStory = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "Marathi" }),
+  });
+  assert.equal(oversizedStory.status, 502);
+  assert.match(JSON.parse(oversizedStory.body).error, /too long/i);
+});
+
+test("rate limits story generation requests", async () => {
+  openAiMode = "success";
+  const withinLimit = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "Marathi" }),
+  });
+  assert.equal(withinLimit.status, 200);
+
+  const overLimit = await request("/api/story", {
+    method: "POST",
+    body: JSON.stringify({ topic: "A quiet moon", genre: "fantasy", language: "Marathi" }),
+  });
+  assert.equal(overLimit.status, 429);
+  assert.match(JSON.parse(overLimit.body).error, /too many story requests/i);
 });
